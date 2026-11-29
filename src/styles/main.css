@@ -1,5 +1,5 @@
 /* =========================================================
-   P-P Snip - styles
+   Python/Processing コードスニペット管理・動作確認ツール - styles
    暖色系ライトテーマ / 全操作要素 44px 以上 / 768px で PC・モバイル切替
    ========================================================= */
 
@@ -118,6 +118,7 @@ body {
 .brand__mark {
   display: grid;
   place-items: center;
+  flex-shrink: 0;
   width: 36px;
   height: 36px;
   border-radius: 10px;
@@ -128,14 +129,8 @@ body {
 .brand__name {
   margin: 0;
   font-size: 1.0625rem;
-  line-height: 1.2;
+  line-height: 1.3;
   letter-spacing: 0.01em;
-}
-
-.brand__sub {
-  margin: 0;
-  font-size: 0.75rem;
-  color: var(--text-sub);
 }
 
 .layout {
