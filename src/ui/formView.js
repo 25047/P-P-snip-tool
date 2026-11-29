@@ -1,0 +1,269 @@
+import { h, iconEl } from '../utils/dom.js';
+import { icons } from './icons.js';
+import { backButton } from './detailView.js';
+import { LANGUAGES, DEFAULT_LANGUAGE, TITLE_MAX_LENGTH } from '../constants.js';
+
+const INDENT = '    ';
+const FIELD_ORDER = ['title', 'language', 'code'];
+
+function insertAtCursor(textarea, text) {
+  textarea.focus();
+  // execCommand('insertText') はブラウザの「元に戻す」履歴を保持できる
+  const ok = typeof document.execCommand === 'function' && document.execCommand('insertText', false, text);
+  if (!ok) {
+    textarea.setRangeText(text, textarea.selectionStart, textarea.selectionEnd, 'end');
+    textarea.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+}
+
+/**
+ * 右ペイン全体を新規作成／編集フォームに切り替える。
+ * @param {HTMLElement} container
+ * @param {{
+ *   mode: 'create'|'edit',
+ *   initial: {title?: string, language?: string, code?: string},
+ *   onSubmit: (values: {title: string, language: string, code: string}) => void,
+ *   onCancel: () => void,
+ *   onBack: () => void,
+ *   onDirtyChange: (dirty: boolean) => void,
+ * }} opts
+ */
+export function mountForm(container, { mode, initial, onSubmit, onCancel, onBack, onDirtyChange }) {
+  const snapshot = {
+    title: initial.title ?? '',
+    language: initial.language ?? DEFAULT_LANGUAGE,
+    code: initial.code ?? '',
+  };
+  let language = snapshot.language;
+  let dirty = false;
+  let saving = false;
+  let tabReleased = false;
+
+  // ---- タイトル ----
+  const titleInput = h('input', {
+    id: 'f-title',
+    class: 'input',
+    type: 'text',
+    name: 'title',
+    maxlength: String(TITLE_MAX_LENGTH),
+    autocomplete: 'off',
+    placeholder: '例: リストを逆順に並べ替える',
+    'aria-describedby': 'f-title-error',
+  });
+  titleInput.value = snapshot.title;
+  const titleError = h('p', { id: 'f-title-error', class: 'field__error', hidden: true });
+
+  // ---- 言語（タイル型ボタングループ / role=radiogroup） ----
+  const tiles = LANGUAGES.map((lang) =>
+    h(
+      'button',
+      {
+        type: 'button',
+        class: `tile tile--${lang.value}`,
+        role: 'radio',
+        'aria-checked': String(lang.value === language),
+        tabindex: lang.value === language ? '0' : '-1',
+        dataset: { value: lang.value },
+        onClick: () => selectLanguage(lang.value, true),
+      },
+      iconEl(icons.check, 'tile__check'),
+      h('span', {}, lang.label),
+    ),
+  );
+  const tileGroup = h(
+    'div',
+    { class: 'tiles', role: 'radiogroup', 'aria-labelledby': 'f-lang-label', 'aria-describedby': 'f-lang-error' },
+    tiles,
+  );
+  tileGroup.addEventListener('keydown', (e) => {
+    const forward = e.key === 'ArrowRight' || e.key === 'ArrowDown';
+    const backward = e.key === 'ArrowLeft' || e.key === 'ArrowUp';
+    if (!forward && !backward) return;
+    e.preventDefault();
+    const idx = Math.max(0, LANGUAGES.findIndex((l) => l.value === language));
+    const next = LANGUAGES[(idx + (forward ? 1 : -1) + LANGUAGES.length) % LANGUAGES.length];
+    selectLanguage(next.value, true);
+  });
+  const langError = h('p', { id: 'f-lang-error', class: 'field__error', hidden: true });
+
+  function selectLanguage(value, focus) {
+    language = value;
+    tiles.forEach((tile) => {
+      const on = tile.dataset.value === value;
+      tile.setAttribute('aria-checked', String(on));
+      tile.tabIndex = on ? 0 : -1;
+      if (on && focus) tile.focus();
+    });
+    clearError('language');
+    checkDirty();
+  }
+
+  // ---- コード ----
+  const codeInput = h('textarea', {
+    id: 'f-code',
+    class: 'textarea',
+    name: 'code',
+    rows: '14',
+    wrap: 'off',
+    spellcheck: 'false',
+    autocapitalize: 'off',
+    autocomplete: 'off',
+    placeholder: 'ここにコードを入力・貼り付け',
+    'aria-describedby': 'f-code-hint f-code-error',
+  });
+  codeInput.value = snapshot.code;
+  const codeError = h('p', { id: 'f-code-error', class: 'field__error', hidden: true });
+
+  // Tab でインデント挿入。Esc の直後の Tab はフォーカス移動（キーボード操作で閉じ込めない）
+  codeInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      tabReleased = true;
+      return;
+    }
+    if (e.key !== 'Tab') {
+      if (e.key !== 'Shift') tabReleased = false;
+      return;
+    }
+    if (tabReleased || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey) return;
+    e.preventDefault();
+    insertAtCursor(codeInput, INDENT);
+  });
+  codeInput.addEventListener('blur', () => {
+    tabReleased = false;
+  });
+
+  // ---- 未保存（dirty）検知 ----
+  function currentValues() {
+    return { title: titleInput.value, language, code: codeInput.value };
+  }
+  function checkDirty() {
+    const c = currentValues();
+    const next = c.title !== snapshot.title || c.language !== snapshot.language || c.code !== snapshot.code;
+    if (next !== dirty) {
+      dirty = next;
+      onDirtyChange(dirty);
+    }
+  }
+  titleInput.addEventListener('input', () => {
+    clearError('title');
+    checkDirty();
+  });
+  codeInput.addEventListener('input', () => {
+    clearError('code');
+    checkDirty();
+  });
+
+  // ---- エラー表示 ----
+  const errorEls = { title: titleError, language: langError, code: codeError };
+  const fieldEls = { title: titleInput, language: tileGroup, code: codeInput };
+
+  function clearError(key) {
+    errorEls[key].hidden = true;
+    errorEls[key].replaceChildren();
+    fieldEls[key].removeAttribute('aria-invalid');
+  }
+
+  function showErrors(errors) {
+    let first = null;
+    for (const key of FIELD_ORDER) {
+      const message = errors[key];
+      if (!message) {
+        clearError(key);
+        continue;
+      }
+      errorEls[key].replaceChildren(iconEl(icons.alert), h('span', {}, message));
+      errorEls[key].hidden = false;
+      fieldEls[key].setAttribute('aria-invalid', 'true');
+      first ??= key;
+    }
+    if (first === 'language') {
+      (tiles.find((t) => t.tabIndex === 0) ?? tiles[0]).focus();
+    } else if (first) {
+      fieldEls[first].focus();
+    }
+  }
+
+  // ---- フッター（保存・キャンセル） ----
+  const saveLabel = h('span', {}, mode === 'create' ? '登録する' : '保存する');
+  const saveIcon = iconEl(icons.save);
+  const saveBtn = h('button', { type: 'submit', class: 'btn btn--primary' }, saveIcon, saveLabel);
+  const cancelBtn = h(
+    'button',
+    { type: 'button', class: 'btn', onClick: () => onCancel() },
+    iconEl(icons.close),
+    h('span', {}, 'キャンセル'),
+  );
+
+  const form = h(
+    'form',
+    { class: 'form', novalidate: true, 'aria-labelledby': 'f-heading' },
+    backButton(() => onBack()),
+    h(
+      'header',
+      { class: 'form__header' },
+      h('h2', { id: 'f-heading', class: 'form__title' }, mode === 'create' ? '新規スニペット' : 'スニペットを編集'),
+      h('p', { class: 'form__hint' }, 'Ctrl + S（Mac は Command + S）でも保存できます'),
+    ),
+    h(
+      'div',
+      { class: 'field' },
+      h('label', { class: 'field__label', for: 'f-title' }, 'タイトル', h('span', { class: 'req' }, '必須')),
+      titleInput,
+      titleError,
+    ),
+    h(
+      'div',
+      { class: 'field' },
+      h('span', { id: 'f-lang-label', class: 'field__label' }, '言語', h('span', { class: 'req' }, '必須')),
+      tileGroup,
+      langError,
+    ),
+    h(
+      'div',
+      { class: 'field field--grow' },
+      h('label', { class: 'field__label', for: 'f-code' }, 'コード', h('span', { class: 'req' }, '必須')),
+      codeInput,
+      h(
+        'p',
+        { id: 'f-code-hint', class: 'field__hint' },
+        'Tab キーでインデント（スペース4つ）を挿入します。Esc の後に Tab で次の項目へ移動できます。',
+      ),
+      codeError,
+    ),
+    h('div', { class: 'form__footer' }, cancelBtn, saveBtn),
+  );
+
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    if (saving) return;
+    onSubmit(currentValues());
+  });
+  form.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+      e.preventDefault();
+      if (typeof form.requestSubmit === 'function') form.requestSubmit();
+      else saveBtn.click();
+    }
+  });
+
+  container.replaceChildren(form);
+  titleInput.focus({ preventScroll: true });
+
+  return {
+    showErrors,
+    setSaving(on) {
+      saving = on;
+      saveBtn.disabled = on;
+      cancelBtn.disabled = on;
+      saveBtn.setAttribute('aria-busy', String(on));
+      saveIcon.replaceChildren();
+      if (on) {
+        saveIcon.append(h('span', { class: 'spinner', 'aria-hidden': 'true' }));
+        saveLabel.textContent = '保存中...';
+      } else {
+        saveIcon.innerHTML = icons.save;
+        saveLabel.textContent = mode === 'create' ? '登録する' : '保存する';
+      }
+    },
+  };
+}

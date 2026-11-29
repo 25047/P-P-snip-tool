@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#F7F4EE" />
+    <meta name="description" content="Python / Processing のコードスニペットを管理・コピーするツール" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <title>P-P Snip | Python / Processing スニペット管理</title>
+  </head>
+  <body>
+    <div class="app" id="app" data-view="list">
+      <header class="app-header">
+        <span class="brand__mark" id="brand-icon"></span>
+        <div class="brand__text">
+          <h1 class="brand__name">P-P Snip</h1>
+          <p class="brand__sub">Python / Processing スニペット</p>
+        </div>
+      </header>
+
+      <main class="layout">
+        <aside class="pane pane--list" aria-labelledby="list-heading">
+          <div class="pane__toolbar">
+            <h2 class="pane__title" id="list-heading">
+              スニペット <span class="count" id="list-count"></span>
+            </h2>
+            <button type="button" class="btn btn--primary" id="btn-new">
+              <span>新規作成</span>
+            </button>
+          </div>
+          <div class="pane__body" id="list-body"></div>
+        </aside>
+
+        <section class="pane pane--detail" id="detail-pane" aria-label="スニペット詳細"></section>
+      </main>
+
+      <div class="toast-region" id="toast" aria-live="polite"></div>
+    </div>
+
+    <noscript>このアプリを利用するには JavaScript を有効にしてください。</noscript>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
