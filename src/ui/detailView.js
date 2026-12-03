@@ -100,7 +100,12 @@ export function renderSnippetView(container, snippet, { onBack, onEdit, onDelete
           `${lines} 行`,
         ),
       ),
-      h('div', { class: 'detail__actions' }, copyBtn, editBtn, deleteBtn),
+      h(
+        'div',
+        { class: 'detail__actions' },
+        h('div', { class: 'detail__actions-primary' }, copyBtn, editBtn),
+        h('div', { class: 'detail__actions-danger' }, deleteBtn),
+      ),
       h('pre', { class: 'code-block', tabindex: '0', 'aria-label': 'コード' }, h('code', {}, snippet.code)),
     ),
   );

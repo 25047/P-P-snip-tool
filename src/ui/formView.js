@@ -1,9 +1,8 @@
 import { h, iconEl } from '../utils/dom.js';
 import { icons } from './icons.js';
 import { backButton } from './detailView.js';
-import { LANGUAGES, DEFAULT_LANGUAGE, TITLE_MAX_LENGTH } from '../constants.js';
+import { LANGUAGES, DEFAULT_LANGUAGE, INDENT_OPTIONS, TITLE_MAX_LENGTH, defaultIndentFor } from '../constants.js';
 
-const INDENT = '    ';
 const FIELD_ORDER = ['title', 'language', 'code'];
 
 function insertAtCursor(textarea, text) {
@@ -35,6 +34,7 @@ export function mountForm(container, { mode, initial, onSubmit, onCancel, onBack
     code: initial.code ?? '',
   };
   let language = snapshot.language;
+  let indentSize = defaultIndentFor(language);
   let dirty = false;
   let saving = false;
   let tabReleased = false;
@@ -94,9 +94,43 @@ export function mountForm(container, { mode, initial, onSubmit, onCancel, onBack
       tile.tabIndex = on ? 0 : -1;
       if (on && focus) tile.focus();
     });
+    // 言語切替時はその言語の推奨インデント幅に自動リセットする（dirty には影響させない）
+    setIndentSize(defaultIndentFor(value));
     clearError('language');
     checkDirty();
   }
+
+  // ---- インデント幅（ミニタイル型切替 / role=radiogroup） ----
+  const indentTiles = INDENT_OPTIONS.map((size) =>
+    h(
+      'button',
+      {
+        type: 'button',
+        class: 'indent-tile',
+        role: 'radio',
+        'aria-checked': String(size === indentSize),
+        'aria-label': `インデント スペース${size}つ`,
+        tabindex: size === indentSize ? '0' : '-1',
+        dataset: { size: String(size) },
+        onClick: () => setIndentSize(size, true),
+      },
+      String(size),
+    ),
+  );
+  const indentGroup = h(
+    'div',
+    { class: 'indent-switch__group', role: 'radiogroup', 'aria-labelledby': 'f-indent-label' },
+    indentTiles,
+  );
+  indentGroup.addEventListener('keydown', (e) => {
+    const forward = e.key === 'ArrowRight' || e.key === 'ArrowDown';
+    const backward = e.key === 'ArrowLeft' || e.key === 'ArrowUp';
+    if (!forward && !backward) return;
+    e.preventDefault();
+    const idx = Math.max(0, INDENT_OPTIONS.indexOf(indentSize));
+    const next = INDENT_OPTIONS[(idx + (forward ? 1 : -1) + INDENT_OPTIONS.length) % INDENT_OPTIONS.length];
+    setIndentSize(next, true);
+  });
 
   // ---- コード ----
   const codeInput = h('textarea', {
@@ -112,7 +146,25 @@ export function mountForm(container, { mode, initial, onSubmit, onCancel, onBack
     'aria-describedby': 'f-code-hint f-code-error',
   });
   codeInput.value = snapshot.code;
+  codeInput.style.tabSize = String(indentSize);
+  const codeHint = h(
+    'p',
+    { id: 'f-code-hint', class: 'field__hint' },
+    `Tab キーでインデント（スペース${indentSize}つ）を挿入します。Esc の後に Tab で次の項目へ移動できます。`,
+  );
   const codeError = h('p', { id: 'f-code-error', class: 'field__error', hidden: true });
+
+  function setIndentSize(size, focus = false) {
+    indentSize = size;
+    indentTiles.forEach((tile) => {
+      const on = Number(tile.dataset.size) === size;
+      tile.setAttribute('aria-checked', String(on));
+      tile.tabIndex = on ? 0 : -1;
+      if (on && focus) tile.focus();
+    });
+    codeInput.style.tabSize = String(size);
+    codeHint.textContent = `Tab キーでインデント（スペース${size}つ）を挿入します。Esc の後に Tab で次の項目へ移動できます。`;
+  }
 
   // Tab でインデント挿入。Esc の直後の Tab はフォーカス移動（キーボード操作で閉じ込めない）
   codeInput.addEventListener('keydown', (e) => {
@@ -126,7 +178,7 @@ export function mountForm(container, { mode, initial, onSubmit, onCancel, onBack
     }
     if (tabReleased || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey) return;
     e.preventDefault();
-    insertAtCursor(codeInput, INDENT);
+    insertAtCursor(codeInput, ' '.repeat(indentSize));
   });
   codeInput.addEventListener('blur', () => {
     tabReleased = false;
@@ -221,13 +273,19 @@ export function mountForm(container, { mode, initial, onSubmit, onCancel, onBack
     h(
       'div',
       { class: 'field field--grow' },
-      h('label', { class: 'field__label', for: 'f-code' }, 'コード', h('span', { class: 'req' }, '必須')),
-      codeInput,
       h(
-        'p',
-        { id: 'f-code-hint', class: 'field__hint' },
-        'Tab キーでインデント（スペース4つ）を挿入します。Esc の後に Tab で次の項目へ移動できます。',
+        'div',
+        { class: 'field__head' },
+        h('label', { class: 'field__label', for: 'f-code' }, 'コード', h('span', { class: 'req' }, '必須')),
+        h(
+          'div',
+          { class: 'indent-switch' },
+          h('span', { id: 'f-indent-label', class: 'indent-switch__label' }, 'インデント'),
+          indentGroup,
+        ),
       ),
+      codeInput,
+      codeHint,
       codeError,
     ),
     h('div', { class: 'form__footer' }, cancelBtn, saveBtn),
