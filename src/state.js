@@ -10,6 +10,9 @@ const state = {
   isDirty: false, // フォームに未保存の変更があるか
   isSaving: false, // 保存・削除の通信中（二重送信防止）
   mobileView: 'list', // モバイル時の表示: 'list' | 'detail'
+  searchQuery: '', // 検索バーの入力文字列
+  filterLanguage: 'all', // 'all' | 'python' | 'processing'
+  filterTag: null, // 絞り込み中のタグ名（null は未絞り込み）
 };
 
 const listeners = new Set();

@@ -1,9 +1,10 @@
 import { supabase, supabaseConfigError } from '../lib/supabaseClient.js';
 import { LANGUAGE_VALUES, TITLE_MAX_LENGTH } from '../constants.js';
+import { parseTags } from '../utils/tags.js';
 
 const TABLE = 'snippets';
-// 第1週で扱うカラムのみ取得する（test_code / memo / tags / is_pinned / copy_count / run_count は DB のデフォルト値に任せる）
-const COLUMNS = 'id,title,language,code,created_at,updated_at';
+// 第2週で扱うカラム（test_code / is_pinned / copy_count / run_count は DB のデフォルト値に任せる）
+const COLUMNS = 'id,title,language,code,tags,memo,created_at,updated_at';
 const REQUEST_TIMEOUT_MS = 15000;
 
 /**
@@ -23,11 +24,14 @@ export function validateSnippet(input) {
 }
 
 function toPayload(input) {
+  const memo = (input.memo ?? '').trim();
   return {
     title: input.title.trim(),
     language: input.language,
     // コードはインデントや末尾改行を保持するため加工しない
     code: input.code,
+    tags: parseTags(input.tags),
+    memo: memo ? memo : null,
   };
 }
 

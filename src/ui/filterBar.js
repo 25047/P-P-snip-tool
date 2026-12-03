@@ -1,0 +1,147 @@
+import { h, iconEl } from '../utils/dom.js';
+import { icons } from './icons.js';
+
+const FILTER_LANGS = [
+  { value: 'all', label: 'すべて' },
+  { value: 'python', label: 'Python' },
+  { value: 'processing', label: 'Processing' },
+];
+
+/**
+ * 左ペイン上部の検索バー・言語フィルタ・タグチップバーをマウントする。
+ * 検索入力欄はリスト本体と分離して維持し、入力中にフォーカスが外れないようにする。
+ * @param {HTMLElement} container
+ * @param {{
+ *   onQueryChange: (q: string) => void,
+ *   onLanguageChange: (lang: string) => void,
+ *   onTagToggle: (tag: string) => void,
+ * }} handlers
+ */
+export function mountFilterBar(container, { onQueryChange, onLanguageChange, onTagToggle }) {
+  // ---- 検索バー ----
+  const searchInput = h('input', {
+    id: 'f-search',
+    type: 'search',
+    class: 'search-box__input',
+    placeholder: 'タイトル・タグ・メモ・コードを検索',
+    'aria-label': 'スニペットを検索',
+    autocomplete: 'off',
+    spellcheck: 'false',
+  });
+  const clearBtn = h(
+    'button',
+    {
+      type: 'button',
+      class: 'search-box__clear',
+      'aria-label': '検索をクリア',
+      hidden: true,
+      onClick: () => {
+        searchInput.value = '';
+        clearBtn.hidden = true;
+        onQueryChange('');
+        searchInput.focus();
+      },
+    },
+    iconEl(icons.close),
+  );
+  searchInput.addEventListener('input', () => {
+    clearBtn.hidden = searchInput.value.length === 0;
+    onQueryChange(searchInput.value);
+  });
+  searchInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && searchInput.value) {
+      e.preventDefault();
+      searchInput.value = '';
+      clearBtn.hidden = true;
+      onQueryChange('');
+    }
+  });
+
+  const searchBox = h('div', { class: 'search-box' }, iconEl(icons.search, 'search-box__icon'), searchInput, clearBtn);
+
+  // ---- 言語フィルタ（タイル型ボタングループ / select 不使用） ----
+  let currentLang = 'all';
+  const langTiles = FILTER_LANGS.map((opt) =>
+    h(
+      'button',
+      {
+        type: 'button',
+        class: `filter-tile filter-tile--${opt.value}`,
+        role: 'radio',
+        'aria-checked': String(opt.value === currentLang),
+        tabindex: opt.value === currentLang ? '0' : '-1',
+        dataset: { value: opt.value },
+        onClick: () => onLanguageChange(opt.value),
+      },
+      opt.label,
+    ),
+  );
+  const langGroup = h(
+    'div',
+    { class: 'filter-tiles', role: 'radiogroup', 'aria-label': '言語で絞り込み' },
+    langTiles,
+  );
+  langGroup.addEventListener('keydown', (e) => {
+    const forward = e.key === 'ArrowRight' || e.key === 'ArrowDown';
+    const backward = e.key === 'ArrowLeft' || e.key === 'ArrowUp';
+    if (!forward && !backward) return;
+    e.preventDefault();
+    const idx = Math.max(0, FILTER_LANGS.findIndex((l) => l.value === currentLang));
+    const next = FILTER_LANGS[(idx + (forward ? 1 : -1) + FILTER_LANGS.length) % FILTER_LANGS.length];
+    onLanguageChange(next.value);
+    const nextEl = langTiles.find((t) => t.dataset.value === next.value);
+    nextEl?.focus();
+  });
+
+  // ---- タグ絞り込みバー ----
+  const tagListEl = h('div', { class: 'tag-filter__list', role: 'group', 'aria-label': 'タグで絞り込み' });
+  const tagSection = h('div', { class: 'tag-filter', hidden: true }, tagListEl);
+
+  container.replaceChildren(searchBox, langGroup, tagSection);
+
+  return {
+    /**
+     * 状態と抽出済みタグ一覧をUIに同期する。
+     * @param {{searchQuery: string, filterLanguage: string, filterTag: string | null}} state
+     * @param {Array<{name: string, count: number}>} tags
+     */
+    sync(state, tags) {
+      if (searchInput.value !== state.searchQuery && document.activeElement !== searchInput) {
+        searchInput.value = state.searchQuery;
+      }
+      clearBtn.hidden = state.searchQuery.length === 0;
+
+      currentLang = state.filterLanguage;
+      langTiles.forEach((tile) => {
+        const on = tile.dataset.value === currentLang;
+        tile.setAttribute('aria-checked', String(on));
+        tile.tabIndex = on ? 0 : -1;
+      });
+
+      if (tags.length === 0) {
+        tagSection.hidden = true;
+        tagListEl.replaceChildren();
+        return;
+      }
+
+      tagSection.hidden = false;
+      tagListEl.replaceChildren(
+        ...tags.map((t) => {
+          const active = state.filterTag === t.name;
+          return h(
+            'button',
+            {
+              type: 'button',
+              class: 'tag-chip',
+              'aria-pressed': String(active),
+              onClick: () => onTagToggle(t.name),
+            },
+            iconEl(icons.tag, 'tag-chip__icon'),
+            h('span', { class: 'tag-chip__name' }, t.name),
+            h('span', { class: 'tag-chip__count' }, String(t.count)),
+          );
+        }),
+      );
+    },
+  };
+}

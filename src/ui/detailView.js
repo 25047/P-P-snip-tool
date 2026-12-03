@@ -1,6 +1,7 @@
 import { h, iconEl } from '../utils/dom.js';
 import { formatDateTime, countLines } from '../utils/format.js';
 import { copyText } from '../utils/clipboard.js';
+import { highlightCode } from '../lib/highlighter.js';
 import { icons } from './icons.js';
 import { languageBadge } from './badge.js';
 
@@ -39,8 +40,8 @@ export function renderPlaceholder(container, { variant = 'default', icon = icons
  * 右ペイン：スニペット詳細。
  * @returns {{ setBusy: (busy: boolean) => void, focusHeading: () => void }}
  */
-export function renderSnippetView(container, snippet, { onBack, onEdit, onDelete, onCopyFailed }) {
-  // コピーボタン（完了時にチェックマークへ短時間切替）
+export function renderSnippetView(container, snippet, { onBack, onEdit, onDelete, onCopyFailed, onTagClick }) {
+  // コピーボタン（完了時にチェックマークへ短時間切替。渡す文字列は必ず元のプレーンテキスト生コード）
   const copyIcon = iconEl(icons.copy);
   const copyLabel = h('span', {}, 'コピー');
   const copyBtn = h(
@@ -82,6 +83,56 @@ export function renderSnippetView(container, snippet, { onBack, onEdit, onDelete
   const heading = h('h2', { class: 'detail__title', tabindex: '-1' }, snippet.title);
   const lines = countLines(snippet.code);
 
+  // タグ（入力されている場合のみ表示。クリックでそのタグで絞り込み）
+  const tags = Array.isArray(snippet.tags) ? snippet.tags.filter(Boolean) : [];
+  const tagsEl =
+    tags.length > 0
+      ? h(
+          'div',
+          { class: 'detail__tags', 'aria-label': 'タグ' },
+          tags.map((tag) =>
+            h(
+              'button',
+              {
+                type: 'button',
+                class: 'detail-tag',
+                title: `タグ「${tag}」で絞り込む`,
+                onClick: () => onTagClick?.(tag),
+              },
+              iconEl(icons.tag, 'detail-tag__icon'),
+              h('span', {}, tag),
+            ),
+          ),
+        )
+      : null;
+
+  // 補足メモ（入力されている場合のみ表示）
+  const memoText = (snippet.memo ?? '').trim();
+  const memoEl = memoText
+    ? h(
+        'section',
+        { class: 'detail-memo', 'aria-label': '補足メモ' },
+        h('div', { class: 'detail-memo__head' }, iconEl(icons.note, 'detail-memo__icon'), h('span', {}, '補足メモ')),
+        h('p', { class: 'detail-memo__body' }, snippet.memo),
+      )
+    : null;
+
+  // シンタックスハイライト＋行番号ガター
+  const { html: highlightedHtml, lineCount } = highlightCode(snippet.code, snippet.language);
+  const gutterEl = h(
+    'div',
+    { class: 'code-viewer__gutter', 'aria-hidden': 'true' },
+    Array.from({ length: lineCount }, (_, i) => h('span', { class: 'code-viewer__ln' }, String(i + 1))),
+  );
+  const codeEl = h('code', { class: `language-${snippet.language}` });
+  codeEl.innerHTML = highlightedHtml;
+  const codeViewer = h(
+    'div',
+    { class: 'code-viewer' },
+    gutterEl,
+    h('pre', { class: 'code-block', tabindex: '0', 'aria-label': 'コード' }, codeEl),
+  );
+
   container.replaceChildren(
     h(
       'article',
@@ -99,6 +150,7 @@ export function renderSnippetView(container, snippet, { onBack, onEdit, onDelete
           h('span', { class: 'detail__meta-sep', 'aria-hidden': 'true' }, '/'),
           `${lines} 行`,
         ),
+        tagsEl,
       ),
       h(
         'div',
@@ -106,7 +158,8 @@ export function renderSnippetView(container, snippet, { onBack, onEdit, onDelete
         h('div', { class: 'detail__actions-primary' }, copyBtn, editBtn),
         h('div', { class: 'detail__actions-danger' }, deleteBtn),
       ),
-      h('pre', { class: 'code-block', tabindex: '0', 'aria-label': 'コード' }, h('code', {}, snippet.code)),
+      memoEl,
+      codeViewer,
     ),
   );
 

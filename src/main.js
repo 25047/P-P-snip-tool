@@ -2,15 +2,18 @@ import './styles/main.css';
 import { getState, setState, subscribe } from './state.js';
 import { isSupabaseConfigured, supabaseConfigError } from './lib/supabaseClient.js';
 import { listSnippets, createSnippet, updateSnippet, deleteSnippet, validateSnippet } from './api/snippets.js';
+import { mountFilterBar } from './ui/filterBar.js';
 import { renderList } from './ui/listView.js';
 import { renderPlaceholder, renderSnippetView } from './ui/detailView.js';
 import { mountForm } from './ui/formView.js';
 import { initToast, showToast } from './ui/toast.js';
 import { icons } from './ui/icons.js';
 import { h, iconEl } from './utils/dom.js';
+import { extractTags, filterSnippets, hasActiveFilter } from './utils/filter.js';
 
 // ---- DOM 参照 ----
 const appEl = document.getElementById('app');
+const listFilters = document.getElementById('list-filters');
 const listBody = document.getElementById('list-body');
 const listCount = document.getElementById('list-count');
 const detailPane = document.getElementById('detail-pane');
@@ -32,6 +35,31 @@ const isFormMode = (mode) => mode === 'create' || mode === 'edit';
 const findSnippet = (id) => getState().snippets.find((s) => s.id === id) ?? null;
 const sortByUpdated = (list) =>
   [...list].sort((a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime());
+
+/** スニペット更新後に選択中タグが消滅していれば自動解除するパッチを返す */
+function sanitizeFilterTag(snippets, currentFilterTag) {
+  if (currentFilterTag === null) return {};
+  const exists = snippets.some((s) => Array.isArray(s.tags) && s.tags.includes(currentFilterTag));
+  return exists ? {} : { filterTag: null };
+}
+
+// ---- 検索・フィルタバー ----
+const filterBar = mountFilterBar(listFilters, {
+  onQueryChange: (q) => setState({ searchQuery: q }),
+  onLanguageChange: (lang) => setState({ filterLanguage: lang }),
+  onTagToggle: (tag) => {
+    const current = getState().filterTag;
+    setState({ filterTag: current === tag ? null : tag });
+  },
+});
+
+function resetFilters() {
+  setState({ searchQuery: '', filterLanguage: 'all', filterTag: null });
+}
+
+function filterByTagFromDetail(tag) {
+  setState({ filterTag: tag, mobileView: 'list' });
+}
 
 // ---- 未保存ガード ----
 function confirmDiscardIfDirty() {
@@ -103,7 +131,7 @@ async function handleSubmit(values) {
     return;
   }
 
-  const { mode, selectedId } = getState();
+  const { mode, selectedId, filterTag } = getState();
   setState({ isSaving: true });
   formApi?.setSaving(true);
 
@@ -116,14 +144,15 @@ async function handleSubmit(values) {
     return;
   }
 
-  const others = getState().snippets.filter((s) => s.id !== data.id);
+  const nextSnippets = sortByUpdated([data, ...getState().snippets.filter((s) => s.id !== data.id)]);
   prevSelectedId = null;
   setState({
-    snippets: sortByUpdated([data, ...others]),
+    snippets: nextSnippets,
     selectedId: data.id,
     mode: 'view',
     isDirty: false,
     isSaving: false,
+    ...sanitizeFilterTag(nextSnippets, filterTag),
   });
   showToast(mode === 'create' ? 'スニペットを登録しました' : '変更を保存しました', 'success');
 }
@@ -145,12 +174,14 @@ async function handleDelete() {
     return;
   }
 
+  const nextSnippets = getState().snippets.filter((x) => x.id !== target.id);
   setState({
-    snippets: getState().snippets.filter((x) => x.id !== target.id),
+    snippets: nextSnippets,
     selectedId: null,
     mode: 'empty',
     isSaving: false,
     mobileView: 'list',
+    ...sanitizeFilterTag(nextSnippets, s.filterTag),
   });
   showToast(error ? error.message : 'スニペットを削除しました', error ? 'info' : 'success');
 }
@@ -167,20 +198,49 @@ async function loadSnippets() {
     showToast(error.message, 'error');
     return;
   }
+  const list = data ?? [];
   const s = getState();
-  const keepSelection = isFormMode(s.mode) || (s.selectedId && data.some((x) => x.id === s.selectedId));
+  const keepSelection = isFormMode(s.mode) || (s.selectedId && list.some((x) => x.id === s.selectedId));
   setState({
-    snippets: data ?? [],
+    snippets: list,
     status: 'ready',
     ...(keepSelection ? {} : { selectedId: null, mode: 'empty' }),
+    ...sanitizeFilterTag(list, s.filterTag),
   });
 }
 
 // ---- 描画 ----
 function renderListPane() {
   const s = getState();
-  listCount.textContent = s.status === 'ready' ? String(s.snippets.length) : '';
-  renderList(listBody, s, { onSelect: selectSnippet, onCreate: startCreate, onRetry: loadSnippets });
+  const active = hasActiveFilter(s);
+  const filtered = s.status === 'ready' ? filterSnippets(s.snippets, s) : [];
+  const allTags = s.status === 'ready' ? extractTags(s.snippets) : [];
+
+  filterBar.sync(s, allTags);
+
+  if (s.status === 'ready') {
+    listCount.textContent = active ? `${filtered.length} / ${s.snippets.length}` : String(s.snippets.length);
+  } else {
+    listCount.textContent = '';
+  }
+
+  renderList(
+    listBody,
+    {
+      status: s.status,
+      snippets: s.snippets,
+      filteredSnippets: filtered,
+      selectedId: s.selectedId,
+      errorMessage: s.errorMessage,
+      hasFilter: active,
+    },
+    {
+      onSelect: selectSnippet,
+      onCreate: startCreate,
+      onRetry: loadSnippets,
+      onResetFilter: resetFilters,
+    },
+  );
 }
 
 function renderDetailPane() {
@@ -215,6 +275,7 @@ function renderDetailPane() {
         onEdit: startEdit,
         onDelete: handleDelete,
         onCopyFailed: () => showToast('コピーできませんでした。コードを選択して手動でコピーしてください。', 'error'),
+        onTagClick: filterByTagFromDetail,
       });
       return;
     }
@@ -260,7 +321,7 @@ function syncMobileView(view) {
   }
 }
 
-const LIST_KEYS = ['snippets', 'status', 'errorMessage', 'selectedId'];
+const LIST_KEYS = ['snippets', 'status', 'errorMessage', 'selectedId', 'searchQuery', 'filterLanguage', 'filterTag'];
 const DETAIL_KEYS = ['snippets', 'status', 'errorMessage', 'selectedId', 'mode'];
 
 subscribe((state, changed) => {

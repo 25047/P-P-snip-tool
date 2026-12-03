@@ -2,6 +2,7 @@ import { h, iconEl } from '../utils/dom.js';
 import { icons } from './icons.js';
 import { backButton } from './detailView.js';
 import { LANGUAGES, DEFAULT_LANGUAGE, INDENT_OPTIONS, TITLE_MAX_LENGTH, defaultIndentFor } from '../constants.js';
+import { parseTags, formatTagsInput, areTagsEqual } from '../utils/tags.js';
 
 const FIELD_ORDER = ['title', 'language', 'code'];
 
@@ -20,8 +21,8 @@ function insertAtCursor(textarea, text) {
  * @param {HTMLElement} container
  * @param {{
  *   mode: 'create'|'edit',
- *   initial: {title?: string, language?: string, code?: string},
- *   onSubmit: (values: {title: string, language: string, code: string}) => void,
+ *   initial: {title?: string, language?: string, code?: string, tags?: string[], memo?: string},
+ *   onSubmit: (values: {title: string, language: string, code: string, tags: string[], memo: string}) => void,
  *   onCancel: () => void,
  *   onBack: () => void,
  *   onDirtyChange: (dirty: boolean) => void,
@@ -32,6 +33,8 @@ export function mountForm(container, { mode, initial, onSubmit, onCancel, onBack
     title: initial.title ?? '',
     language: initial.language ?? DEFAULT_LANGUAGE,
     code: initial.code ?? '',
+    tags: parseTags(initial.tags),
+    memo: initial.memo ?? '',
   };
   let language = snapshot.language;
   let indentSize = defaultIndentFor(language);
@@ -184,13 +187,114 @@ export function mountForm(container, { mode, initial, onSubmit, onCancel, onBack
     tabReleased = false;
   });
 
+  // ---- 任意項目（タグ・補足メモ / 折りたたみ式） ----
+  const tagsInput = h('input', {
+    id: 'f-tags',
+    class: 'input',
+    type: 'text',
+    name: 'tags',
+    autocomplete: 'off',
+    placeholder: '例: 描画, ループ アニメーション',
+    'aria-describedby': 'f-tags-hint',
+  });
+  tagsInput.value = formatTagsInput(snapshot.tags);
+
+  const tagsPreview = h('div', { class: 'tags-preview', 'aria-live': 'polite' });
+  function renderTagsPreview() {
+    const parsed = parseTags(tagsInput.value);
+    if (parsed.length === 0) {
+      tagsPreview.hidden = true;
+      tagsPreview.replaceChildren();
+      return;
+    }
+    tagsPreview.hidden = false;
+    tagsPreview.replaceChildren(...parsed.map((t) => h('span', { class: 'mini-tag' }, t)));
+  }
+  renderTagsPreview();
+
+  const memoInput = h('textarea', {
+    id: 'f-memo',
+    class: 'textarea textarea--memo',
+    name: 'memo',
+    rows: '4',
+    placeholder: '用途や使い方、注意点などをメモ（任意）',
+  });
+  memoInput.value = snapshot.memo;
+
+  // 新規作成時は閉じて低摩擦に、編集時に既存のタグやメモがあれば自動で開く
+  let optionalOpen = snapshot.tags.length > 0 || snapshot.memo.trim().length > 0;
+  const optionalSummary = h('span', { class: 'optional-toggle__meta' });
+  function updateOptionalSummary() {
+    const tagCount = parseTags(tagsInput.value).length;
+    const hasMemo = memoInput.value.trim().length > 0;
+    const parts = [];
+    if (tagCount > 0) parts.push(`タグ ${tagCount}`);
+    if (hasMemo) parts.push('メモあり');
+    optionalSummary.textContent = parts.join(' / ');
+  }
+  updateOptionalSummary();
+
+  const optionalPanel = h(
+    'div',
+    { id: 'f-optional-panel', class: 'optional-panel', hidden: !optionalOpen },
+    h(
+      'div',
+      { class: 'field' },
+      h('label', { class: 'field__label', for: 'f-tags' }, 'タグ', h('span', { class: 'opt' }, '任意')),
+      tagsInput,
+      tagsPreview,
+      h('p', { id: 'f-tags-hint', class: 'field__hint' }, 'カンマまたはスペース区切りで複数入力できます。'),
+    ),
+    h(
+      'div',
+      { class: 'field' },
+      h('label', { class: 'field__label', for: 'f-memo' }, '補足メモ', h('span', { class: 'opt' }, '任意')),
+      memoInput,
+    ),
+  );
+
+  const optionalToggle = h(
+    'button',
+    {
+      type: 'button',
+      class: 'optional-toggle',
+      'aria-expanded': String(optionalOpen),
+      'aria-controls': 'f-optional-panel',
+      onClick: () => {
+        optionalOpen = !optionalOpen;
+        optionalToggle.setAttribute('aria-expanded', String(optionalOpen));
+        optionalPanel.hidden = !optionalOpen;
+      },
+    },
+    h(
+      'span',
+      { class: 'optional-toggle__title' },
+      iconEl(icons.tag, 'optional-toggle__icon'),
+      h('span', {}, 'タグ・補足メモ（任意）'),
+    ),
+    h('span', { class: 'optional-toggle__right' }, optionalSummary, iconEl(icons.chevronDown, 'optional-toggle__chev')),
+  );
+
+  const optionalSection = h('div', { class: 'optional-section' }, optionalToggle, optionalPanel);
+
   // ---- 未保存（dirty）検知 ----
   function currentValues() {
-    return { title: titleInput.value, language, code: codeInput.value };
+    return {
+      title: titleInput.value,
+      language,
+      code: codeInput.value,
+      tags: parseTags(tagsInput.value),
+      memo: memoInput.value,
+    };
   }
   function checkDirty() {
     const c = currentValues();
-    const next = c.title !== snapshot.title || c.language !== snapshot.language || c.code !== snapshot.code;
+    const next =
+      c.title !== snapshot.title ||
+      c.language !== snapshot.language ||
+      c.code !== snapshot.code ||
+      !areTagsEqual(c.tags, snapshot.tags) ||
+      c.memo !== snapshot.memo;
     if (next !== dirty) {
       dirty = next;
       onDirtyChange(dirty);
@@ -202,6 +306,15 @@ export function mountForm(container, { mode, initial, onSubmit, onCancel, onBack
   });
   codeInput.addEventListener('input', () => {
     clearError('code');
+    checkDirty();
+  });
+  tagsInput.addEventListener('input', () => {
+    renderTagsPreview();
+    updateOptionalSummary();
+    checkDirty();
+  });
+  memoInput.addEventListener('input', () => {
+    updateOptionalSummary();
     checkDirty();
   });
 
@@ -288,6 +401,7 @@ export function mountForm(container, { mode, initial, onSubmit, onCancel, onBack
       codeHint,
       codeError,
     ),
+    optionalSection,
     h('div', { class: 'form__footer' }, cancelBtn, saveBtn),
   );
 
