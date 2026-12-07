@@ -3,6 +3,7 @@ import { icons } from './icons.js';
 import { backButton } from './detailView.js';
 import { LANGUAGES, DEFAULT_LANGUAGE, INDENT_OPTIONS, TITLE_MAX_LENGTH, defaultIndentFor } from '../constants.js';
 import { parseTags, formatTagsInput, areTagsEqual } from '../utils/tags.js';
+import { buildProcessingTemplate } from '../utils/processingTest.js';
 
 const FIELD_ORDER = ['title', 'language', 'code'];
 const CODE_TABS = [
@@ -105,6 +106,7 @@ export function mountForm(container, { mode, initial, existingTags = [], onSubmi
     });
     // 言語切替時はその言語の推奨インデント幅に自動リセットする（dirty には影響させない）
     setIndentSize(defaultIndentFor(value));
+    syncTemplateBtnVisibility();
     clearError('language');
     checkDirty();
   }
@@ -213,7 +215,7 @@ export function mountForm(container, { mode, initial, existingTags = [], onSubmi
   const testCodeHint = h(
     'p',
     { id: 'f-test-code-hint', class: 'field__hint', hidden: true },
-    'Processing では詳細画面から void setup() で自動ラップして連結コピーできます。',
+    '詳細画面から本体コードと連結してプレビュー・コピーできます。',
   );
   const codeHint = h(
     'p',
@@ -221,6 +223,34 @@ export function mountForm(container, { mode, initial, existingTags = [], onSubmi
     `Tab キーでインデント（スペース${indentSize}つ）を挿入します。Esc の後に Tab で次の項目へ移動できます。`,
   );
   const codeError = h('p', { id: 'f-code-error', class: 'field__error', hidden: true });
+
+  // Processing かつテストコードタブ選択時のみ表示するテンプレート挿入ボタン
+  const templateInsertBtn = h(
+    'button',
+    {
+      type: 'button',
+      class: 'btn btn--accent-outline template-btn',
+      hidden: true,
+      onClick: () => {
+        if (testCodeInput.value.trim().length > 0) {
+          const ok = window.confirm('現在のテストコードを上書きしてテンプレートを挿入しますか？');
+          if (!ok) return;
+        }
+        const { text, cursorOffset } = buildProcessingTemplate(indentSize);
+        testCodeInput.value = text;
+        testTabDot.hidden = false;
+        checkDirty();
+        testCodeInput.focus();
+        testCodeInput.setSelectionRange(cursorOffset, cursorOffset);
+      },
+    },
+    iconEl(icons.plus),
+    h('span', {}, 'setup/draw 挿入'),
+  );
+
+  function syncTemplateBtnVisibility() {
+    templateInsertBtn.hidden = !(language === 'processing' && activeCodeTab === 'test');
+  }
 
   function switchCodeTab(tab, focusTab = false) {
     activeCodeTab = tab;
@@ -233,7 +263,9 @@ export function mountForm(container, { mode, initial, existingTags = [], onSubmi
     codeInput.hidden = tab !== 'main';
     testCodeInput.hidden = tab !== 'test';
     testCodeHint.hidden = tab !== 'test';
+    syncTemplateBtnVisibility();
   }
+  syncTemplateBtnVisibility();
 
   function setIndentSize(size, focus = false) {
     indentSize = size;
@@ -544,7 +576,7 @@ export function mountForm(container, { mode, initial, existingTags = [], onSubmi
           indentGroup,
         ),
       ),
-      codeTabList,
+      h('div', { class: 'code-tabs-bar' }, codeTabList, templateInsertBtn),
       codeInput,
       testCodeInput,
       testCodeHint,

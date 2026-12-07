@@ -2,7 +2,7 @@ import { h, iconEl } from '../utils/dom.js';
 import { formatDateTime, countLines } from '../utils/format.js';
 import { copyText } from '../utils/clipboard.js';
 import { highlightCode } from '../lib/highlighter.js';
-import { shouldAutoWrapSetup, buildProcessingTestCode } from '../utils/processingTest.js';
+import { combineSnippetCode } from '../utils/processingTest.js';
 import { icons } from './icons.js';
 import { languageBadge } from './badge.js';
 
@@ -65,16 +65,12 @@ export function renderSnippetView(
   { onBack, onEdit, onDelete, onTogglePin, onCopyFailed, onTagClick },
 ) {
   const hasTestCode = Boolean((snippet.test_code ?? '').trim());
-  const isProcessingTest = snippet.language === 'processing' && hasTestCode;
-  const isPythonTest = snippet.language === 'python' && hasTestCode;
-
-  // Processing 向け自動ラップ状態（永続化なし。setup() が含まれていれば初期 OFF、なければ ON）
-  let wrapInSetup = isProcessingTest ? shouldAutoWrapSetup(snippet.code, snippet.test_code) : false;
-  let activeCodeTab = 'main'; // 'main' | 'preview' | 'test'
+  const combinedCode = hasTestCode ? combineSnippetCode(snippet.code, snippet.test_code) : snippet.code;
+  let activeCodeTab = 'main'; // 'main' | 'preview'
 
   // ---- 本体コピーボタン（渡す文字列は必ず元のプレーンテキスト生コード） ----
   const copyIcon = iconEl(icons.copy);
-  const copyLabel = h('span', {}, isProcessingTest ? '本体コピー' : 'コピー');
+  const copyLabel = h('span', {}, hasTestCode ? '本体コピー' : 'コピー');
   const copyBtn = h(
     'button',
     { type: 'button', class: 'btn btn--primary copy-btn', 'aria-live': 'polite' },
@@ -85,7 +81,7 @@ export function renderSnippetView(
   const setCopied = (done) => {
     copyBtn.classList.toggle('is-copied', done);
     copyIcon.innerHTML = done ? icons.check : icons.copy;
-    copyLabel.textContent = done ? 'コピーしました' : isProcessingTest ? '本体コピー' : 'コピー';
+    copyLabel.textContent = done ? 'コピーしました' : hasTestCode ? '本体コピー' : 'コピー';
   };
   copyBtn.addEventListener('click', async () => {
     const ok = await copyText(snippet.code);
@@ -98,9 +94,9 @@ export function renderSnippetView(
     copiedTimer = setTimeout(() => setCopied(false), COPIED_FEEDBACK_MS);
   });
 
-  // ---- Processing向け「テスト用コード付きコピー」ボタン ----
+  // ---- 「テスト用コード付きコピー」ボタン（Processing / Python 共通） ----
   let testCopyBtn = null;
-  if (isProcessingTest) {
+  if (hasTestCode) {
     const testCopyIcon = iconEl(icons.flask);
     const testCopyLabel = h('span', {}, 'テスト用コード付きコピー');
     testCopyBtn = h(
@@ -116,8 +112,7 @@ export function renderSnippetView(
       testCopyLabel.textContent = done ? 'コピーしました' : 'テスト用コード付きコピー';
     };
     testCopyBtn.addEventListener('click', async () => {
-      const combined = buildProcessingTestCode(snippet.code, snippet.test_code, { wrapInSetup });
-      const ok = await copyText(combined);
+      const ok = await copyText(combinedCode);
       if (!ok) {
         onCopyFailed?.();
         return;
@@ -192,33 +187,23 @@ export function renderSnippetView(
       )
     : null;
 
-  // ---- コード表示領域（テストコードがある場合は切替タブ＋自動ラップトグル付き） ----
+  // ---- コード表示領域（テストコードがある場合は [本体コード | テスト用連結プレビュー] タブを表示） ----
   const codeSlot = h('div', { class: 'code-panel__slot' });
   let codeControlsEl = null;
 
   function renderCodeSlot() {
-    if (isProcessingTest && activeCodeTab === 'preview') {
-      const combined = buildProcessingTestCode(snippet.code, snippet.test_code, { wrapInSetup });
-      codeSlot.replaceChildren(buildCodeViewer(combined, 'processing', 'テスト用連結プレビュー'));
-      return;
-    }
-    if (isPythonTest && activeCodeTab === 'test') {
-      codeSlot.replaceChildren(buildCodeViewer(snippet.test_code, 'python', 'テストコード'));
+    if (hasTestCode && activeCodeTab === 'preview') {
+      codeSlot.replaceChildren(buildCodeViewer(combinedCode, snippet.language, 'テスト用連結プレビュー'));
       return;
     }
     codeSlot.replaceChildren(buildCodeViewer(snippet.code, snippet.language, '本体コード'));
   }
 
-  if (isProcessingTest || isPythonTest) {
-    const tabDefs = isProcessingTest
-      ? [
-          { key: 'main', label: '本体コード' },
-          { key: 'preview', label: 'テスト用連結プレビュー' },
-        ]
-      : [
-          { key: 'main', label: '本体コード' },
-          { key: 'test', label: 'テストコード' },
-        ];
+  if (hasTestCode) {
+    const tabDefs = [
+      { key: 'main', label: '本体コード' },
+      { key: 'preview', label: 'テスト用連結プレビュー' },
+    ];
 
     const tabBtns = tabDefs.map((t) =>
       h(
@@ -258,28 +243,7 @@ export function renderSnippetView(
       selectTab(next.key, true);
     });
 
-    let wrapSwitch = null;
-    if (isProcessingTest) {
-      const wrapBtn = h(
-        'button',
-        {
-          type: 'button',
-          class: 'wrap-switch',
-          role: 'switch',
-          'aria-checked': String(wrapInSetup),
-          onClick: () => {
-            wrapInSetup = !wrapInSetup;
-            wrapBtn.setAttribute('aria-checked', String(wrapInSetup));
-            renderCodeSlot();
-          },
-        },
-        h('span', { class: 'wrap-switch__track', 'aria-hidden': 'true' }, h('span', { class: 'wrap-switch__thumb' })),
-        h('span', { class: 'wrap-switch__label' }, 'void setup() 自動ラップ'),
-      );
-      wrapSwitch = wrapBtn;
-    }
-
-    codeControlsEl = h('div', { class: 'code-panel__bar' }, tabList, wrapSwitch);
+    codeControlsEl = h('div', { class: 'code-panel__bar' }, tabList);
   }
 
   renderCodeSlot();
