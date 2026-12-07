@@ -1,7 +1,14 @@
 import './styles/main.css';
 import { getState, setState, subscribe } from './state.js';
 import { isSupabaseConfigured, supabaseConfigError } from './lib/supabaseClient.js';
-import { listSnippets, createSnippet, updateSnippet, deleteSnippet, validateSnippet } from './api/snippets.js';
+import {
+  listSnippets,
+  createSnippet,
+  updateSnippet,
+  togglePinSnippet,
+  deleteSnippet,
+  validateSnippet,
+} from './api/snippets.js';
 import { mountFilterBar } from './ui/filterBar.js';
 import { renderList } from './ui/listView.js';
 import { renderPlaceholder, renderSnippetView } from './ui/detailView.js';
@@ -33,8 +40,13 @@ let listScrollY = 0; // モバイルで一覧へ戻った時のスクロール�
 
 const isFormMode = (mode) => mode === 'create' || mode === 'edit';
 const findSnippet = (id) => getState().snippets.find((s) => s.id === id) ?? null;
-const sortByUpdated = (list) =>
-  [...list].sort((a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime());
+// ピン留め済み（is_pinned === true）を上部、同一グループ内は updated_at 降順にソート
+const sortSnippets = (list) =>
+  [...list].sort((a, b) => {
+    const pinDiff = Number(Boolean(b.is_pinned)) - Number(Boolean(a.is_pinned));
+    if (pinDiff !== 0) return pinDiff;
+    return new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime();
+  });
 
 /** スニペット更新後に選択中タグが消滅していれば自動解除するパッチを返す */
 function sanitizeFilterTag(snippets, currentFilterTag) {
@@ -144,7 +156,7 @@ async function handleSubmit(values) {
     return;
   }
 
-  const nextSnippets = sortByUpdated([data, ...getState().snippets.filter((s) => s.id !== data.id)]);
+  const nextSnippets = sortSnippets([data, ...getState().snippets.filter((s) => s.id !== data.id)]);
   prevSelectedId = null;
   setState({
     snippets: nextSnippets,
@@ -155,6 +167,26 @@ async function handleSubmit(values) {
     ...sanitizeFilterTag(nextSnippets, filterTag),
   });
   showToast(mode === 'create' ? 'スニペットを登録しました' : '変更を保存しました', 'success');
+}
+
+async function handleTogglePin(id, nextPinned) {
+  const s = getState();
+  if (s.isSaving) return;
+
+  setState({ isSaving: true });
+  viewApi?.setBusy(true);
+
+  const { data, error } = await togglePinSnippet(id, nextPinned);
+  if (error) {
+    setState({ isSaving: false });
+    viewApi?.setBusy(false);
+    showToast(error.message, 'error');
+    return;
+  }
+
+  const nextSnippets = sortSnippets([data, ...getState().snippets.filter((x) => x.id !== data.id)]);
+  setState({ snippets: nextSnippets, isSaving: false });
+  showToast(data.is_pinned ? 'スニペットをピン留めしました' : 'ピン留めを解除しました', 'success');
 }
 
 async function handleDelete() {
@@ -198,7 +230,7 @@ async function loadSnippets() {
     showToast(error.message, 'error');
     return;
   }
-  const list = data ?? [];
+  const list = sortSnippets(data ?? []);
   const s = getState();
   const keepSelection = isFormMode(s.mode) || (s.selectedId && list.some((x) => x.id === s.selectedId));
   setState({
@@ -275,6 +307,7 @@ function renderDetailPane() {
         onBack: backToList,
         onEdit: startEdit,
         onDelete: handleDelete,
+        onTogglePin: handleTogglePin,
         onCopyFailed: () => showToast('コピーできませんでした。コードを選択して手動でコピーしてください。', 'error'),
         onTagClick: filterByTagFromDetail,
       });

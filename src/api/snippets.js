@@ -3,8 +3,8 @@ import { LANGUAGE_VALUES, TITLE_MAX_LENGTH } from '../constants.js';
 import { parseTags } from '../utils/tags.js';
 
 const TABLE = 'snippets';
-// 第2週で扱うカラム（test_code / is_pinned / copy_count / run_count は DB のデフォルト値に任せる）
-const COLUMNS = 'id,title,language,code,tags,memo,created_at,updated_at';
+// 第3週で扱うカラム（copy_count / run_count は DB のデフォルト値に任せる）
+const COLUMNS = 'id,title,language,code,test_code,tags,memo,is_pinned,created_at,updated_at';
 const REQUEST_TIMEOUT_MS = 15000;
 
 /**
@@ -25,11 +25,13 @@ export function validateSnippet(input) {
 
 function toPayload(input) {
   const memo = (input.memo ?? '').trim();
+  const rawTestCode = input.test_code ?? '';
   return {
     title: input.title.trim(),
     language: input.language,
     // コードはインデントや末尾改行を保持するため加工しない
     code: input.code,
+    test_code: rawTestCode.trim() ? rawTestCode : null,
     tags: parseTags(input.tags),
     memo: memo ? memo : null,
   };
@@ -113,6 +115,17 @@ export function updateSnippet(id, input) {
   return run('保存', (q) =>
     q
       .update({ ...toPayload(input), updated_at: new Date().toISOString() })
+      .eq('id', id)
+      .select(COLUMNS)
+      .single(),
+  );
+}
+
+/** ピン留め状態の切替（updated_at は更新しない） */
+export function togglePinSnippet(id, isPinned) {
+  return run('ピン留めの更新', (q) =>
+    q
+      .update({ is_pinned: Boolean(isPinned) })
       .eq('id', id)
       .select(COLUMNS)
       .single(),

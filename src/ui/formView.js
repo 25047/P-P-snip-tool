@@ -5,6 +5,10 @@ import { LANGUAGES, DEFAULT_LANGUAGE, INDENT_OPTIONS, TITLE_MAX_LENGTH, defaultI
 import { parseTags, formatTagsInput, areTagsEqual } from '../utils/tags.js';
 
 const FIELD_ORDER = ['title', 'language', 'code'];
+const CODE_TABS = [
+  { key: 'main', label: '本体コード' },
+  { key: 'test', label: 'テストコード（任意）' },
+];
 
 function insertAtCursor(textarea, text) {
   textarea.focus();
@@ -21,9 +25,9 @@ function insertAtCursor(textarea, text) {
  * @param {HTMLElement} container
  * @param {{
  *   mode: 'create'|'edit',
- *   initial: {title?: string, language?: string, code?: string, tags?: string[], memo?: string},
+ *   initial: {title?: string, language?: string, code?: string, test_code?: string, tags?: string[], memo?: string},
  *   existingTags?: string[],
- *   onSubmit: (values: {title: string, language: string, code: string, tags: string[], memo: string}) => void,
+ *   onSubmit: (values: {title: string, language: string, code: string, test_code: string, tags: string[], memo: string}) => void,
  *   onCancel: () => void,
  *   onBack: () => void,
  *   onDirtyChange: (dirty: boolean) => void,
@@ -34,14 +38,15 @@ export function mountForm(container, { mode, initial, existingTags = [], onSubmi
     title: initial.title ?? '',
     language: initial.language ?? DEFAULT_LANGUAGE,
     code: initial.code ?? '',
+    test_code: initial.test_code ?? '',
     tags: parseTags(initial.tags),
     memo: initial.memo ?? '',
   };
   let language = snapshot.language;
   let indentSize = defaultIndentFor(language);
+  let activeCodeTab = 'main';
   let dirty = false;
   let saving = false;
-  let tabReleased = false;
 
   // ---- タイトル ----
   const titleInput = h('input', {
@@ -136,7 +141,7 @@ export function mountForm(container, { mode, initial, existingTags = [], onSubmi
     setIndentSize(next, true);
   });
 
-  // ---- コード ----
+  // ---- コード入力（本体コード / テストコード タブ切替） ----
   const codeInput = h('textarea', {
     id: 'f-code',
     class: 'textarea',
@@ -151,12 +156,84 @@ export function mountForm(container, { mode, initial, existingTags = [], onSubmi
   });
   codeInput.value = snapshot.code;
   codeInput.style.tabSize = String(indentSize);
+
+  const testCodeInput = h('textarea', {
+    id: 'f-test-code',
+    class: 'textarea',
+    name: 'test_code',
+    rows: '14',
+    wrap: 'off',
+    spellcheck: 'false',
+    autocapitalize: 'off',
+    autocomplete: 'off',
+    placeholder: '動作確認用の呼び出しコードを入力（任意）',
+    'aria-label': 'テストコード（任意）',
+    'aria-describedby': 'f-code-hint f-test-code-hint',
+    hidden: true,
+  });
+  testCodeInput.value = snapshot.test_code;
+  testCodeInput.style.tabSize = String(indentSize);
+
+  const testTabDot = iconEl(icons.dot, 'code-tab__dot');
+  testTabDot.hidden = snapshot.test_code.trim().length === 0;
+
+  const codeTabs = CODE_TABS.map((t) =>
+    h(
+      'button',
+      {
+        type: 'button',
+        id: `f-tab-${t.key}`,
+        class: 'code-tab',
+        role: 'tab',
+        'aria-selected': String(t.key === activeCodeTab),
+        'aria-controls': t.key === 'main' ? 'f-code' : 'f-test-code',
+        tabindex: t.key === activeCodeTab ? '0' : '-1',
+        dataset: { tab: t.key },
+        onClick: () => switchCodeTab(t.key),
+      },
+      h('span', {}, t.label),
+      t.key === 'test' ? testTabDot : null,
+    ),
+  );
+  const codeTabList = h(
+    'div',
+    { class: 'code-tabs', role: 'tablist', 'aria-label': 'コード入力タブ' },
+    codeTabs,
+  );
+  codeTabList.addEventListener('keydown', (e) => {
+    const forward = e.key === 'ArrowRight' || e.key === 'ArrowDown';
+    const backward = e.key === 'ArrowLeft' || e.key === 'ArrowUp';
+    if (!forward && !backward) return;
+    e.preventDefault();
+    const idx = Math.max(0, CODE_TABS.findIndex((t) => t.key === activeCodeTab));
+    const next = CODE_TABS[(idx + (forward ? 1 : -1) + CODE_TABS.length) % CODE_TABS.length];
+    switchCodeTab(next.key, true);
+  });
+
+  const testCodeHint = h(
+    'p',
+    { id: 'f-test-code-hint', class: 'field__hint', hidden: true },
+    'Processing では詳細画面から void setup() で自動ラップして連結コピーできます。',
+  );
   const codeHint = h(
     'p',
     { id: 'f-code-hint', class: 'field__hint' },
     `Tab キーでインデント（スペース${indentSize}つ）を挿入します。Esc の後に Tab で次の項目へ移動できます。`,
   );
   const codeError = h('p', { id: 'f-code-error', class: 'field__error', hidden: true });
+
+  function switchCodeTab(tab, focusTab = false) {
+    activeCodeTab = tab;
+    codeTabs.forEach((btn) => {
+      const on = btn.dataset.tab === tab;
+      btn.setAttribute('aria-selected', String(on));
+      btn.tabIndex = on ? 0 : -1;
+      if (on && focusTab) btn.focus();
+    });
+    codeInput.hidden = tab !== 'main';
+    testCodeInput.hidden = tab !== 'test';
+    testCodeHint.hidden = tab !== 'test';
+  }
 
   function setIndentSize(size, focus = false) {
     indentSize = size;
@@ -167,26 +244,32 @@ export function mountForm(container, { mode, initial, existingTags = [], onSubmi
       if (on && focus) tile.focus();
     });
     codeInput.style.tabSize = String(size);
+    testCodeInput.style.tabSize = String(size);
     codeHint.textContent = `Tab キーでインデント（スペース${size}つ）を挿入します。Esc の後に Tab で次の項目へ移動できます。`;
   }
 
-  // Tab でインデント挿入。Esc の直後の Tab はフォーカス移動（キーボード操作で閉じ込めない）
-  codeInput.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') {
-      tabReleased = true;
-      return;
-    }
-    if (e.key !== 'Tab') {
-      if (e.key !== 'Shift') tabReleased = false;
-      return;
-    }
-    if (tabReleased || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey) return;
-    e.preventDefault();
-    insertAtCursor(codeInput, ' '.repeat(indentSize));
-  });
-  codeInput.addEventListener('blur', () => {
-    tabReleased = false;
-  });
+  // Tab でインデント挿入（本体・テスト両方の textarea で共有）。Esc 直後の Tab はフォーカス移動
+  function bindIndentKeydown(textarea) {
+    let tabReleased = false;
+    textarea.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        tabReleased = true;
+        return;
+      }
+      if (e.key !== 'Tab') {
+        if (e.key !== 'Shift') tabReleased = false;
+        return;
+      }
+      if (tabReleased || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey) return;
+      e.preventDefault();
+      insertAtCursor(textarea, ' '.repeat(indentSize));
+    });
+    textarea.addEventListener('blur', () => {
+      tabReleased = false;
+    });
+  }
+  bindIndentKeydown(codeInput);
+  bindIndentKeydown(testCodeInput);
 
   // ---- 任意項目（タグ・補足メモ / 折りたたみ式） ----
   const tagsInput = h('input', {
@@ -337,6 +420,7 @@ export function mountForm(container, { mode, initial, existingTags = [], onSubmi
       title: titleInput.value,
       language,
       code: codeInput.value,
+      test_code: testCodeInput.value,
       tags: parseTags(tagsInput.value),
       memo: memoInput.value,
     };
@@ -347,6 +431,7 @@ export function mountForm(container, { mode, initial, existingTags = [], onSubmi
       c.title !== snapshot.title ||
       c.language !== snapshot.language ||
       c.code !== snapshot.code ||
+      c.test_code !== snapshot.test_code ||
       !areTagsEqual(c.tags, snapshot.tags) ||
       c.memo !== snapshot.memo;
     if (next !== dirty) {
@@ -360,6 +445,10 @@ export function mountForm(container, { mode, initial, existingTags = [], onSubmi
   });
   codeInput.addEventListener('input', () => {
     clearError('code');
+    checkDirty();
+  });
+  testCodeInput.addEventListener('input', () => {
+    testTabDot.hidden = testCodeInput.value.trim().length === 0;
     checkDirty();
   });
   tagsInput.addEventListener('input', () => {
@@ -398,6 +487,9 @@ export function mountForm(container, { mode, initial, existingTags = [], onSubmi
     }
     if (first === 'language') {
       (tiles.find((t) => t.tabIndex === 0) ?? tiles[0]).focus();
+    } else if (first === 'code') {
+      switchCodeTab('main');
+      codeInput.focus();
     } else if (first) {
       fieldEls[first].focus();
     }
@@ -452,7 +544,10 @@ export function mountForm(container, { mode, initial, existingTags = [], onSubmi
           indentGroup,
         ),
       ),
+      codeTabList,
       codeInput,
+      testCodeInput,
+      testCodeHint,
       codeHint,
       codeError,
     ),

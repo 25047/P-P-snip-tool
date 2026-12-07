@@ -111,7 +111,7 @@ export function renderList(container, viewState, { onSelect, onCreate, onRetry, 
           'button',
           {
             type: 'button',
-            class: 'snippet-item',
+            class: s.is_pinned ? 'snippet-item snippet-item--pinned' : 'snippet-item',
             'aria-current': selected ? 'true' : null,
             dataset: { id: s.id },
             onClick: () => onSelect(s.id),
@@ -121,6 +121,7 @@ export function renderList(container, viewState, { onSelect, onCreate, onRetry, 
             { class: 'snippet-item__row' },
             languageBadge(s.language),
             h('span', { class: 'snippet-item__title' }, s.title),
+            s.is_pinned ? iconEl(icons.pin, 'snippet-item__pin') : null,
           ),
           tags.length > 0
             ? h(
