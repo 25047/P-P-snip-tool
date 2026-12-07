@@ -254,6 +254,7 @@ function renderDetailPane() {
     formApi = mountForm(detailPane, {
       mode: s.mode,
       initial,
+      existingTags: extractTags(s.snippets).map((t) => t.name),
       onSubmit: handleSubmit,
       onCancel: cancelForm,
       onBack: backToList,

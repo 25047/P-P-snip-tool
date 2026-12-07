@@ -22,13 +22,14 @@ function insertAtCursor(textarea, text) {
  * @param {{
  *   mode: 'create'|'edit',
  *   initial: {title?: string, language?: string, code?: string, tags?: string[], memo?: string},
+ *   existingTags?: string[],
  *   onSubmit: (values: {title: string, language: string, code: string, tags: string[], memo: string}) => void,
  *   onCancel: () => void,
  *   onBack: () => void,
  *   onDirtyChange: (dirty: boolean) => void,
  * }} opts
  */
-export function mountForm(container, { mode, initial, onSubmit, onCancel, onBack, onDirtyChange }) {
+export function mountForm(container, { mode, initial, existingTags = [], onSubmit, onCancel, onBack, onDirtyChange }) {
   const snapshot = {
     title: initial.title ?? '',
     language: initial.language ?? DEFAULT_LANGUAGE,
@@ -212,6 +213,58 @@ export function mountForm(container, { mode, initial, onSubmit, onCancel, onBack
   }
   renderTagsPreview();
 
+  // 既存タグ候補サジェスト（1タップで追加・解除のトグル）
+  const suggestChips = [];
+  function syncSuggestionChips() {
+    if (suggestChips.length === 0) return;
+    const selectedSet = new Set(parseTags(tagsInput.value));
+    for (const { btn, iconWrap, tag } of suggestChips) {
+      const on = selectedSet.has(tag);
+      btn.setAttribute('aria-pressed', String(on));
+      iconWrap.innerHTML = on ? icons.check : icons.plus;
+    }
+  }
+  function toggleSuggestedTag(tag) {
+    const current = parseTags(tagsInput.value);
+    const next = current.includes(tag) ? current.filter((t) => t !== tag) : [...current, tag];
+    tagsInput.value = formatTagsInput(next);
+    renderTagsPreview();
+    syncSuggestionChips();
+    updateOptionalSummary();
+    checkDirty();
+  }
+
+  const uniqueExistingTags = parseTags(existingTags);
+  const tagSuggestionsEl =
+    uniqueExistingTags.length > 0
+      ? h(
+          'div',
+          { class: 'tag-suggestions' },
+          h('span', { class: 'tag-suggestions__label' }, '登録済みのタグから選択'),
+          h(
+            'div',
+            { class: 'tag-suggestions__list', role: 'group', 'aria-label': '登録済みのタグ候補' },
+            uniqueExistingTags.map((tag) => {
+              const iconWrap = iconEl(icons.plus, 'suggest-chip__icon');
+              const btn = h(
+                'button',
+                {
+                  type: 'button',
+                  class: 'suggest-chip',
+                  'aria-pressed': 'false',
+                  onClick: () => toggleSuggestedTag(tag),
+                },
+                iconWrap,
+                h('span', {}, tag),
+              );
+              suggestChips.push({ btn, iconWrap, tag });
+              return btn;
+            }),
+          ),
+        )
+      : null;
+  syncSuggestionChips();
+
   const memoInput = h('textarea', {
     id: 'f-memo',
     class: 'textarea textarea--memo',
@@ -242,6 +295,7 @@ export function mountForm(container, { mode, initial, onSubmit, onCancel, onBack
       { class: 'field' },
       h('label', { class: 'field__label', for: 'f-tags' }, 'タグ', h('span', { class: 'opt' }, '任意')),
       tagsInput,
+      tagSuggestionsEl,
       tagsPreview,
       h('p', { id: 'f-tags-hint', class: 'field__hint' }, 'カンマまたはスペース区切りで複数入力できます。'),
     ),
@@ -310,6 +364,7 @@ export function mountForm(container, { mode, initial, onSubmit, onCancel, onBack
   });
   tagsInput.addEventListener('input', () => {
     renderTagsPreview();
+    syncSuggestionChips();
     updateOptionalSummary();
     checkDirty();
   });

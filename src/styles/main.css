@@ -319,6 +319,9 @@ body {
 }
 
 .tag-filter {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
   padding-top: 2px;
 }
 
@@ -326,8 +329,49 @@ body {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  max-height: 102px;
+}
+
+.tag-filter__list.is-expanded {
+  max-height: 160px;
   overflow-y: auto;
+}
+
+.tag-filter__toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  align-self: flex-start;
+  gap: 6px;
+  min-height: var(--tap);
+  min-width: var(--tap);
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 0.15s;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.tag-filter__toggle:hover {
+  background: var(--accent-soft);
+}
+
+.tag-filter__chev {
+  transition: transform 0.18s ease;
+}
+
+.tag-filter__chev .icon {
+  width: 16px;
+  height: 16px;
+}
+
+.tag-filter__toggle[aria-expanded='true'] .tag-filter__chev {
+  transform: rotate(180deg);
 }
 
 .tag-chip {
@@ -1093,6 +1137,59 @@ body {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+}
+
+.tag-suggestions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tag-suggestions__label {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--text-sub);
+}
+
+.tag-suggestions__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  max-height: 156px;
+  overflow-y: auto;
+}
+
+.suggest-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: var(--tap);
+  padding: 0 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s, border-color 0.15s, color 0.15s;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.suggest-chip:hover {
+  background: var(--surface-muted);
+}
+
+.suggest-chip[aria-pressed='true'] {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.suggest-chip__icon .icon {
+  width: 15px;
+  height: 15px;
 }
 
 .input[aria-invalid='true'],

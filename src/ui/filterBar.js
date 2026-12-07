@@ -7,6 +7,9 @@ const FILTER_LANGS = [
   { value: 'processing', label: 'Processing' },
 ];
 
+// 左ペイン折りたたみ時の初期表示タグ上限（使用頻度上位）
+const COLLAPSED_TAG_LIMIT = 5;
+
 /**
  * 左ペイン上部の検索バー・言語フィルタ・タグチップバーをマウントする。
  * 検索入力欄はリスト本体と分離して維持し、入力中にフォーカスが外れないようにする。
@@ -93,9 +96,89 @@ export function mountFilterBar(container, { onQueryChange, onLanguageChange, onT
     nextEl?.focus();
   });
 
-  // ---- タグ絞り込みバー ----
-  const tagListEl = h('div', { class: 'tag-filter__list', role: 'group', 'aria-label': 'タグで絞り込み' });
-  const tagSection = h('div', { class: 'tag-filter', hidden: true }, tagListEl);
+  // ---- タグ絞り込みバー（省スペース折りたたみ対応） ----
+  let tagsExpanded = false;
+  let lastFilterTag = null;
+  let lastTags = [];
+
+  const tagListEl = h('div', {
+    id: 'tag-filter-list',
+    class: 'tag-filter__list',
+    role: 'group',
+    'aria-label': 'タグで絞り込み',
+  });
+  const tagToggleLabel = h('span', {});
+  const tagToggleBtn = h(
+    'button',
+    {
+      type: 'button',
+      class: 'tag-filter__toggle',
+      'aria-expanded': 'false',
+      'aria-controls': 'tag-filter-list',
+      hidden: true,
+      onClick: () => {
+        tagsExpanded = !tagsExpanded;
+        renderTagSection();
+      },
+    },
+    iconEl(icons.chevronDown, 'tag-filter__chev'),
+    tagToggleLabel,
+  );
+  const tagSection = h('div', { class: 'tag-filter', hidden: true }, tagListEl, tagToggleBtn);
+
+  function renderTagSection() {
+    const tags = lastTags;
+    if (tags.length === 0) {
+      tagSection.hidden = true;
+      tagListEl.replaceChildren();
+      tagToggleBtn.hidden = true;
+      return;
+    }
+
+    tagSection.hidden = false;
+    const hasMore = tags.length > COLLAPSED_TAG_LIMIT;
+    let visibleTags = tags;
+
+    if (hasMore && !tagsExpanded) {
+      const top = tags.slice(0, COLLAPSED_TAG_LIMIT);
+      const active = lastFilterTag ? tags.find((t) => t.name === lastFilterTag) : null;
+      // 折りたたみ時でも選択中タグが必ず見えるようにする
+      if (active && !top.some((t) => t.name === active.name)) {
+        visibleTags = [active, ...tags.filter((t) => t.name !== active.name).slice(0, COLLAPSED_TAG_LIMIT - 1)];
+      } else {
+        visibleTags = top;
+      }
+    }
+
+    tagListEl.classList.toggle('is-expanded', hasMore && tagsExpanded);
+    tagListEl.replaceChildren(
+      ...visibleTags.map((t) => {
+        const active = lastFilterTag === t.name;
+        return h(
+          'button',
+          {
+            type: 'button',
+            class: 'tag-chip',
+            'aria-pressed': String(active),
+            onClick: () => onTagToggle(t.name),
+          },
+          iconEl(icons.tag, 'tag-chip__icon'),
+          h('span', { class: 'tag-chip__name' }, t.name),
+          h('span', { class: 'tag-chip__count' }, String(t.count)),
+        );
+      }),
+    );
+
+    if (hasMore) {
+      tagToggleBtn.hidden = false;
+      tagToggleBtn.setAttribute('aria-expanded', String(tagsExpanded));
+      const hiddenCount = tags.length - visibleTags.length;
+      tagToggleLabel.textContent = tagsExpanded ? '折りたたむ' : `他 ${hiddenCount} 件を表示`;
+    } else {
+      tagToggleBtn.hidden = true;
+      tagsExpanded = false;
+    }
+  }
 
   container.replaceChildren(searchBox, langGroup, tagSection);
 
@@ -118,30 +201,9 @@ export function mountFilterBar(container, { onQueryChange, onLanguageChange, onT
         tile.tabIndex = on ? 0 : -1;
       });
 
-      if (tags.length === 0) {
-        tagSection.hidden = true;
-        tagListEl.replaceChildren();
-        return;
-      }
-
-      tagSection.hidden = false;
-      tagListEl.replaceChildren(
-        ...tags.map((t) => {
-          const active = state.filterTag === t.name;
-          return h(
-            'button',
-            {
-              type: 'button',
-              class: 'tag-chip',
-              'aria-pressed': String(active),
-              onClick: () => onTagToggle(t.name),
-            },
-            iconEl(icons.tag, 'tag-chip__icon'),
-            h('span', { class: 'tag-chip__name' }, t.name),
-            h('span', { class: 'tag-chip__count' }, String(t.count)),
-          );
-        }),
-      );
+      lastFilterTag = state.filterTag;
+      lastTags = tags;
+      renderTagSection();
     },
   };
 }
